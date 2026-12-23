@@ -1,14 +1,19 @@
 "use strict";
 /* 고객 이슈 보드 */
-const STATUS = ["접수됨","검토중","논의필요","개발중","개발대기","보류","완료"];
+const STATUS = ["접수됨","검토중","개발중","보류","완료"];
 const PRIO = ["상","중","하"];
-const KIND = ["버그","고객환경","검토사항","개선요청","기능추가"];
+const KIND = ["오류","설치·연결 지원","기능 요청","문의","반품·점검"];
+const SENSORS = ["N1","N2","NEO-E","G4K"], SOFTWARE = ["Murlie","MurlieX","N-Bridge","L-Bridge","N-Hub Lite"];
+const CAUSE = ["제품 SW","펌웨어","하드웨어","고객 PC·네트워크","사용법","타사 프로그램","확인 못 함"];
+const PRIO_HINT = {"상":"상 (사용 불가, 환불·교체 요청)","중":"중 (일부 기능 문제)","하":"하 (문의, 개선)"};
 const BALL = ["우리 회신","개발","고객 대기"];
 const BALL_TITLE = {"우리 회신":"우리가 답할 차례","개발":"개발 결과를 기다림","고객 대기":"고객 답을 기다림"};
 const BALL_COLOR = {"우리 회신":"var(--crit)","개발":"var(--dev)","고객 대기":"var(--idle)"};
-const SYM = ["전원·멈춤","볼 인식","측정값","연결·통신","설치·업데이트","기능 요청","기타"];
+const SYM = ["연결","게임 연동","샷 인식","측정값","전원·멈춤","영상·카메라","화면·기능","설치·업데이트","확인 안 됨"];
 const uniq = a => [...new Set(a.filter(Boolean))];
-const prodsOf = i => (i.prod||"").split(/,\s*/).filter(Boolean);
+const listOf = v => (v||"").split(/,\s*/).filter(Boolean);
+const prodsOf = i => [...listOf(i.sensor), ...listOf(i.sw)];
+const prodText = i => prodsOf(i).join(", ");
 let PRODUCTS = [];
 let CONC = [];
 const ROLES = ["영업","개발","그룹장"];
@@ -32,13 +37,14 @@ function guessBall(i){
 }
 function guessSym(i){
   const t = i.title || "";
-  if(/기능추가|개선요청/.test(i.kind)) return "기능 요청";
-  if(/전원|재부팅|멈춤|부팅|LED|꺼짐|freez/i.test(t)) return "전원·멈춤";
+  if(/전원|재부팅|멈춤|부팅|LED|꺼짐|다운|freez/i.test(t)) return "전원·멈춤";
+  if(/GSPro|E6|PurePlay|퓨어플레이|Apex|연동|API/i.test(t)) return "게임 연동";
+  if(/영상|카메라|스윙캠|리플레이|녹화/i.test(t)) return "영상·카메라";
   if(/스핀|비거리|캐리|발사각|구질|페이드|슬라이스|볼\s?스피드|측정|어택|attack|퍼팅|거리|각도/i.test(t)) return "측정값";
-  if(/인식|ready|레디|샷 안|반응|샷 이미지|샷 후|오인/i.test(t)) return "볼 인식";
-  if(/연결|끊김|disconnect|reconnect|검색|통신|와이파이|wi-?fi|네트워크/i.test(t)) return "연결·통신";
+  if(/인식|ready|레디|샷 안|반응|샷 이미지|샷 후|오인/i.test(t)) return "샷 인식";
+  if(/연결|끊김|disconnect|reconnect|검색|통신|와이파이|wi-?fi|네트워크/i.test(t)) return "연결";
   if(/설치|업데이트|펌웨어|FW|캘리|세팅|셋업|라이선스|다운로드|install/i.test(t)) return "설치·업데이트";
-  return "기타";
+  return "확인 안 됨";
 }
 const ball = i => i.ball || guessBall(i);
 const sym = i => i.sym || guessSym(i);
@@ -46,7 +52,7 @@ const urgency = (a,b) => ((PRIO.indexOf(a.prio)+4)%4) - ((PRIO.indexOf(b.prio)+4
 const recent = (d, n=7) => !!d && days(d, today()) < n && days(d, today()) >= 0;
 
 /* 부품 */
-const AGE_REF = 14, FIELD_MAX = 60;
+const AGE_REF = 14;
 const count = (list, get) => { const m=new Map(); list.forEach(i => uniq([].concat(get(i))).forEach(k => m.set(k,(m.get(k)||0)+1))); return [...m].sort((a,b)=>b[1]-a[1]); };
 const hiMark = i => i.prio==="상" && i.status!=="완료" ? '<span class="hi-mark">상</span>' : "";
 function card(i, drag){
@@ -55,84 +61,54 @@ function card(i, drag){
     <span class="meta"><b>${hiMark(i)}${esc(i.cust)}</b><span class="num ${open&&a>=AGE_REF?"old":""}">${!open?esc((i.done||"").slice(5)):a===null?"":a+"일"}</span></span>
     <span class="what">${esc(i.title)}</span>${i.owner?`<span class="who-line">${esc(i.owner)}</span>`:""}</button>`;
 }
-/* 처리 중 이슈 표. groups: [제목, 이슈들] */
-function issueTable(groups, {cust=true}={}){
-  const cols = cust ? 6 : 5;
-  return `<table class="issues"><thead><tr><th class="c-prio"></th>${cust?'<th class="c-cust">고객</th>':""}<th>증상과 다음 조치</th><th class="c-prod">제품</th><th class="c-st">상태</th><th class="c-age">접수 후</th></tr></thead>
-  ${groups.map(([name,l])=>`<tbody>${name?`<tr class="group"><td colspan="${cols}">${esc(name)}<span>${l.length}건</span></td></tr>`:""}
-    ${l.map(i=>`<tr data-id="${esc(i.id)}" tabindex="0"><td class="c-prio">${i.prio==="상"?"상":""}</td>${cust?`<td class="c-cust">${esc(i.cust)}</td>`:""}
-      <td class="c-main"><div class="what">${esc(i.title)}</div>${i.next?`<div class="next">${esc(i.next)}</div>`:""}</td>
-      <td class="c-prod">${esc(i.prod)}</td><td class="c-st">${esc(stLabel(i))}${i.owner?`<div class="next">${esc(i.owner)}</div>`:""}</td>
-      <td class="c-age"><span class="num ${age(i)>=AGE_REF?"old":""}">${age(i)===null?"":age(i)+"일"}</span>${quiet(i)?`<div class="stale" title="대응 기록의 마지막 날짜 ${lastRecord(i)}">${quiet(i)}일째 기록 없음</div>`:""}</td></tr>`).join("")}</tbody>`).join("")}</table>`;
+/* 처리 상태: 접수, 검토, 개발, 완료 */
+const HOLD = ["보류"];
+const isLate = i => isOpen(i) && age(i)>=AGE_REF;
+const waiting = i => isOpen(i) && ball(i)==="고객 대기" ? '<div class="wait">고객 답 대기</div>' : "";
+function steps(i){
+  if(!i.status) return '<span class="tag">분류 필요</span>';
+  if(HOLD.includes(i.status)) return `<span class="tag hold">${esc(i.status)}</span>`;
+  const k = FLOW.indexOf(i.status);
+  return `<span class="steps${i.status==="완료"?" done":""}" title="접수, 검토, 개발, 완료 가운데 ${esc(i.status)}">${FLOW.map((x,n)=>`<i class="${n<=k?"on":""}"></i>`).join("")}<b>${i.status==="접수됨"?"접수":esc(i.status)}</b></span>`;
 }
-
-/* 레인지 판: 처리 중 이슈 하나가 공 하나. 오래될수록 멀리 떨어진다 */
-function textWidth(s){
-  const c = textWidth.ctx ||= document.createElement("canvas").getContext("2d");
-  c.font = '13px "Noto Sans KR","Malgun Gothic",sans-serif';
-  return c.measureText(s).width;
+const issueNo = i => i.no ? "NV-"+String(i.no).padStart(3,"0") : "";
+const mmdd = d => !d ? "" : d.slice(0,4)===today().slice(0,4) ? d.slice(5).replace("-","/") : d.slice(2).replace(/-/g,"/");
+/* 이슈 표. 현황, 제품, 리셀러 화면이 같이 쓴다 */
+function issueTable(list, {cust=true}={}){
+  const th = (k,label,cls) => `<th class="${cls}"><button data-sort="${k}">${label}${sort.k===k?(sort.d>0?" ↑":" ↓"):""}</button></th>`;
+  const rank = {prod:prodText, sym:sym, prio:i=>String((PRIO.indexOf(i.prio)+4)%4), status:i=>String((FLOW.indexOf(i.status)+9)%9), no:i=>String(i.no||0).padStart(6,"0")};
+  const get = rank[sort.k] || (i=>String(i[sort.k]||""));
+  const rows = [...list].sort((a,b)=>get(a).localeCompare(get(b),"ko")*sort.d || (b.no||0)-(a.no||0));
+  return `<table class="issues"><thead><tr>${th("no","이슈ID","c-id")}${th("date","접수일","c-date")}${cust?th("cust","리셀러","c-cust"):""}${th("region","국가","c-nat")}${th("prod","제품","c-prod")}${th("kind","이슈종류","c-kind")}${th("sym","증상","c-sym")}${th("title","제목","c-main")}${th("prio","우선순위","c-prio")}${th("status","상태","c-step")}${th("owner","담당자","c-own")}${th("done","완료일","c-done")}</tr></thead><tbody>${rows.map(i=>{
+    const late = isLate(i), q = quiet(i);
+    return `<tr data-id="${esc(i.id)}" tabindex="0"><td class="c-id num">${issueNo(i)}</td><td class="c-date num">${esc(mmdd(i.date))}${late?`<div class="late">${age(i)}일째</div>`:""}</td>${cust?`<td class="c-cust">${esc(i.cust)}</td>`:""}<td class="c-nat">${esc(i.region||"-")}</td><td class="c-prod">${esc(prodText(i)||"-")}</td><td class="c-kind">${esc(i.kind||"-")}</td><td class="c-sym">${esc(sym(i))}</td>
+      <td class="c-main"><div class="what">${esc(i.title)}</div>${isOpen(i)&&i.next?`<div class="next">${esc(i.next)}</div>`:""}${q?`<div class="stale" title="대응 기록의 마지막 날짜 ${lastRecord(i)}">${q}일째 기록 없음</div>`:""}</td>
+      <td class="c-prio${i.prio==="상"?" hi":""}">${esc(i.prio||"-")}</td><td class="c-step">${steps(i)}${waiting(i)}</td><td class="c-own">${esc(i.owner||"-")}</td><td class="c-done num">${esc(mmdd(i.done)||"-")}</td></tr>`;
+  }).join("")}</tbody></table>`;
 }
-let landed = false;
-function rangeField(open, width){
-  const narrow = width < 700, pad = narrow ? 14 : 24, side = narrow ? 0 : 190;
-  const W = width - pad*2 - side - 12, X = d => Math.min(d, FIELD_MAX)/FIELD_MAX*W;
-  const own = {"영업":"우리 회신","개발":"개발"}[state.me.role];
-  const lanes = [...BALL].sort((a,b) => (b===own) - (a===own));
-  let n = 0;
-  const body = lanes.map(name => {
-    const list = open.filter(i=>ball(i)===name).sort((a,b)=>(age(a)||0)-(age(b)||0));
-    const rows = [];
-    const shots = list.map(i => {
-      const a = age(i) || 0, x = X(a);
-      const label = narrow ? "" : i.cust.length > 16 ? i.cust.slice(0,15)+"…" : i.cust;
-      const w = narrow ? 12 : Math.ceil(textWidth(label)) + (i.prio==="상" ? 36 : 20);
-      const flip = x + w - 6 > W + 6;
-      const left = flip ? x - w + 6 : x - 6;
-      let r = rows.findIndex(end => left > end + (narrow ? 0 : 10));
-      if(r < 0) r = rows.length;
-      rows[r] = left + w;
-      const tip = `${i.cust}: ${i.title} (접수 ${a}일째${i.prio==="상"?", 우선순위 상":""})`;
-      return `<button class="shot${i.prio==="상"?" hot":""}${flip?" flip":""}" data-id="${esc(i.id)}" style="left:${left}px;top:${r*26}px;width:${w}px;--n:${n++}" title="${esc(tip)}" aria-label="${esc(tip)}"><i></i>${label?`<span>${i.prio==="상"?"<b>상</b> ":""}${esc(label)}</span>`:""}</button>`;
-    }).join("");
-    return `<div class="lane${name===own?" own":""}${lane===name?" on":""}">
-      <button class="lane-name" data-lane="${esc(name)}" aria-pressed="${lane===name}">${BALL_TITLE[name]}<span class="num">${list.length}</span></button>
-      <div class="plot" style="height:${Math.max(1,rows.length)*26}px">${shots || '<span class="none">없음</span>'}</div></div>`;
-  }).join("");
-  const marks = [0,7,AGE_REF,30,45,FIELD_MAX];
-  const name = d => d===0 ? "접수" : d===AGE_REF ? "2주" : d===FIELD_MAX ? "60일 이상" : d+"일";
-  const cls = landed ? "" : " land"; landed = true;
-  return `<section class="field${cls}" aria-label="처리 중 이슈를 접수 후 지난 날에 따라 놓은 판" style="--side:${side}px;--pad:${pad}px">
-    <div class="marks">${marks.map(d=>`<i class="${d===AGE_REF?"ref":""}" style="left:${X(d)}px"></i>`).join("")}</div>
-    ${body}
-    <div class="scale">${marks.filter(d=>!narrow || ![7,45].includes(d)).map(d=>`<span class="${d===0?"first":d===FIELD_MAX?"last":""}" style="left:${X(d)}px">${name(d)}</span>`).join("")}</div>
-  </section>`;
-}
-const historyTable = (l, {cust=false}={}) => `<div class="scroll"><table><thead><tr><th>접수일</th>${cust?"<th>고객</th>":""}<th>증상</th><th>제품</th><th>상태</th><th>결론</th><th>완료일</th></tr></thead><tbody>${l.map(i=>
-  `<tr data-id="${esc(i.id)}" tabindex="0"><td class="num">${esc(i.date||"")}</td>${cust?`<td>${esc(i.cust)}</td>`:""}<td>${hiMark(i)}${esc(i.title)}</td><td class="c-prod">${esc(i.prod)}</td><td class="c-st">${esc(stLabel(i))}</td><td class="c-st">${esc(i.conc)}</td><td class="num">${esc(i.done||"")}</td></tr>`).join("") || '<tr><td colspan="7">해당 이슈가 없습니다.</td></tr>'}</tbody></table></div>`;
+const historyTable = (l, {cust=false}={}) => `<div class="scroll"><table><thead><tr><th>접수일</th>${cust?"<th>리셀러</th>":""}<th>증상</th><th>제품</th><th>상태</th><th>결론</th><th>완료일</th></tr></thead><tbody>${l.map(i=>
+  `<tr data-id="${esc(i.id)}" tabindex="0"><td class="num">${esc(i.date||"")}</td>${cust?`<td>${esc(i.cust)}</td>`:""}<td>${hiMark(i)}${esc(i.title)}</td><td class="c-prod">${esc(prodText(i))}</td><td class="c-st">${esc(stLabel(i))}</td><td class="c-st">${esc(i.conc)}</td><td class="num">${esc(i.done||"")}</td></tr>`).join("") || '<tr><td colspan="7">해당 이슈가 없습니다.</td></tr>'}</tbody></table></div>`;
 const row = i => `<tr data-id="${esc(i.id)}" tabindex="0"><td class="num">${esc(i.date||"")}</td><td>${esc(i.title)}</td><td class="c-st">${esc(stLabel(i))}</td></tr>`;
 const tabs = (attr, items, cur, label) => `<div class="tabs" role="group" aria-label="${label}">${items.map(([k,n])=>`<button data-${attr}="${esc(k)}" aria-pressed="${cur===k}">${esc(n)}</button>`).join("")}</div>`;
 const head = (title, text="", action="") => `<div class="headline"><div><h1>${title}</h1>${text?`<p>${text}</p>`:""}</div>${action}</div>`;
 
+const inBox = (i,b) => !b ? true : b==="처리 중" ? isOpen(i) : b==="지연" ? isLate(i) : b==="보류" ? HOLD.includes(i.status) : stLabel(i)===b;
 function renderHome(items){
-  const real = items.filter(i=>i.status), allOpen = real.filter(isOpen);
-  const open = allOpen.filter(match).filter(i=>!mine || i.owner===state.me.name).sort(urgency);
-  const own = {"영업":"우리 회신","개발":"개발"}[state.me.role];
-  const by = {
-    ball: () => [...BALL].sort((a,b)=>(b===own)-(a===own)).map(b=>[BALL_TITLE[b], open.filter(i=>ball(i)===b)]),
-    sym: () => SYM.map(x=>[x, open.filter(i=>sym(i)===x)]).sort((a,b)=>b[1].length-a[1].length),
-    product: () => PRODUCTS.map(p=>[p, open.filter(i=>prodsOf(i)[0]===p)]).sort((a,b)=>b[1].length-a[1].length),
-    prio: () => PRIO.map(p=>["우선순위 "+p, open.filter(i=>i.prio===p)]).concat([["우선순위 미정", open.filter(i=>!PRIO.includes(i.prio))]]),
-  };
-  const key = by[prefs.group] ? prefs.group : ROLE_GROUP[state.me.role] || "ball";
-  const groups = (lane ? [[BALL_TITLE[lane], open.filter(i=>ball(i)===lane)]] : by[key]()).filter(g=>g[1].length);
-  $("#view").innerHTML = head(`처리 중 ${allOpen.length}건`, "", '<button class="btn" data-report>주간 보고 만들기</button>')
-    + rangeField(open, $("#view").clientWidth - (innerWidth > 860 ? 64 : 32))
-    + `<div class="tools">${lane
-        ? `<b>${BALL_TITLE[lane]}만 보는 중</b><button class="link" data-lane="${esc(lane)}">전체 보기</button>`
-        : tabs("group",[["ball","누구 차례"],["sym","증상"],["product","제품"],["prio","우선순위"]],key,"묶는 기준")}<label class="check"><input type="checkbox" id="mine" ${mine?"checked":""}>내 담당만</label></div>`
-    + (groups.length ? issueTable(groups) : '<p class="empty">조건에 맞는 처리 중 이슈가 없습니다.</p>')
+  const opts = (k,label,values) => `<select data-filter="${k}" id="f-${k}" aria-label="${label}"><option value="">${label} 전체</option>${values.map(v=>`<option ${filters[k]===v?"selected":""}>${esc(v)}</option>`).join("")}</select>`;
+  const base = items.filter(i => match(i) && (!mine || i.owner===state.me.name)
+    && (!filters.prio || i.prio===filters.prio) && (!filters.sym || sym(i)===filters.sym) && (!filters.kind || i.kind===filters.kind)
+    && (!filters.region || i.region===filters.region) && (!filters.cust || i.cust===filters.cust) && (!filters.product || prodsOf(i).includes(filters.product)));
+  const boxes = [["처리 중","처리 중"],["접수됨","접수"],["검토중","검토중"],["개발중","개발중"],["보류","보류"],["지연","2주 지남"],["완료","완료"],["","전체"]];
+  if(base.some(i=>!i.status)) boxes.push(["분류 필요","분류 필요"]);
+  const rows = base.filter(i => inBox(i, filters.status));
+  const sorted = k => uniq(items.map(i=>i[k])).sort((a,b)=>a.localeCompare(b,"ko"));
+  $("#view").innerHTML = head("이슈 현황", "", '<button class="btn" data-report>주간 보고 만들기</button><button class="btn" id="expCsv">엑셀(CSV) 내려받기</button>')
+    + `<div class="states" role="group" aria-label="상태로 보기">${boxes.map(([k,label])=>`<button data-box="${k}" aria-pressed="${filters.status===k}">${label}<b>${base.filter(i=>inBox(i,k)).length}</b></button>`).join("")}</div>
+    <div class="tools">${opts("product","제품",PRODUCTS)}${opts("cust","리셀러",sorted("cust"))}${opts("region","국가",sorted("region"))}${opts("kind","이슈종류",KIND)}${opts("sym","증상",SYM)}${opts("prio","우선순위",PRIO)}
+      <label class="check"><input type="checkbox" id="mine" ${mine?"checked":""}>내 담당만</label><button class="link" data-clear>필터 지우기</button></div>`
+    + (rows.length ? issueTable(rows) : '<p class="empty">조건에 맞는 이슈가 없습니다. 필터를 지워 보세요.</p>')
     + `<h2>월별 접수와 완료<span class="legend" style="display:inline-flex"><span><i style="background:var(--s1)"></i>접수</span><span><i style="background:var(--s2)"></i>완료</span></span></h2><div id="monthly"></div>`;
-  monthly($("#monthly"), real);
+  monthly($("#monthly"), items.filter(i=>i.status));
 }
 
 function monthly(el, items){
@@ -157,7 +133,7 @@ function monthly(el, items){
 
 function renderBoard(items){
   const list = items.filter(match);
-  const cols = (list.some(i=>!i.status)?["분류 필요"]:[]).concat(STATUS.filter(x=>!["논의필요","개발대기","보류"].includes(x) || list.some(i=>i.status===x)));
+  const cols = (list.some(i=>!i.status)?["분류 필요"]:[]).concat(STATUS.filter(x=>x!=="보류" || list.some(i=>i.status===x)));
   $("#view").innerHTML = head("보드") + `<div class="board">${cols.map(x => {
     let c = list.filter(i => stLabel(i)===x); const total = c.length;
     c = x==="완료" ? c.sort((a,b)=>String(b.done).localeCompare(String(a.done))).slice(0,8) : c.sort(urgency);
@@ -175,14 +151,14 @@ function renderProducts(items){
     $("#view").innerHTML = head("제품별 처리 중")
       + `<div class="scroll"><table class="matrix"><thead><tr><th>제품</th>${cols.map(x=>`<th>${x}</th>`).join("")}<th>처리 중</th><th>누적</th></tr></thead><tbody>
       ${rows.map(r=>`<tr><td><button data-product="${esc(r.p)}">${esc(r.p)}</button></td>${cols.map(x=>{ const n=r.o.filter(i=>sym(i)===x).length;
-        return n ? `<td><button class="heat${Math.ceil(n/max*3)}" data-cell='${esc(JSON.stringify({product:r.p, sym:x, status:"처리 중"}))}' aria-label="${esc(r.p)} ${x} ${n}건">${n}</button></td>` : "<td></td>"; }).join("")}<td class="total">${r.o.length}</td><td class="total quiet">${r.l.length}</td></tr>`).join("")}</tbody></table></div>`;
+        return n ? `<td><button class="heat${Math.ceil(n/max*3)}" data-cell='${esc(JSON.stringify({product:r.p, sym:x, status:"처리 중"}))}' aria-label="${esc(r.p)} ${x} ${n}건">${n}</button></td>` : "<td></td>"; }).join("")}<td class="total">${r.o.length}</td><td class="total quiet">${r.l.length}</td></tr>`).join("")}</tbody></table></div>`
+;
     return;
   }
-  const l = real.filter(i=>prodsOf(i).includes(sub)).filter(match), o = l.filter(isOpen).sort(urgency);
-  const groups = SYM.map(x=>[x, o.filter(i=>sym(i)===x)]).filter(g=>g[1].length).sort((a,b)=>b[1].length-a[1].length);
+  const l = real.filter(i=>prodsOf(i).includes(sub)).filter(match), o = l.filter(isOpen);
   const done = l.filter(i=>i.status==="완료").sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   $("#view").innerHTML = head(esc(sub))
-    + (groups.length ? issueTable(groups) : '<p class="empty">처리 중인 이슈가 없습니다.</p>')
+    + (o.length ? issueTable(o) : '<p class="empty">처리 중인 이슈가 없습니다.</p>')
     + `<h2>완료한 이슈 ${done.length}건</h2>${historyTable(done.slice(0,15), {cust:true})}
       ${done.length>15?`<p><button class="link" data-golist='${esc(JSON.stringify({status:"완료",product:sub}))}'>나머지 ${done.length-15}건 보기</button></p>`:""}`;
 }
@@ -192,38 +168,18 @@ function renderCustomers(items){
     const rows = uniq(items.map(i=>i.cust)).map(c => { const l=items.filter(i=>i.cust===c), o=l.filter(i=>i.status!=="완료"); return {c, l, o, last:l.map(i=>i.date).sort().pop()||""}; })
       .filter(t => (custTab==="open"?t.o.length : custTab==="repeat"?t.l.length>1 : true) && t.l.some(match))
       .sort((a,b)=>b.o.length-a.o.length || b.l.length-a.l.length || b.last.localeCompare(a.last));
-    $("#view").innerHTML = head("고객")
-      + `<div class="tools">${tabs("custtab",[["open","처리 중 있음"],["repeat","두 번 이상 접수"],["all","전체"]],custTab,"고객 범위")}<span class="end">${rows.length}곳</span></div>
-      <table class="custs"><thead><tr><th>고객</th><th>처리 중, 접수 후 0~60일</th><th>누적</th><th>제품</th><th>마지막 접수</th></tr></thead><tbody>${rows.map(t=>
-      `<tr data-go="${esc(t.c)}" data-cust="${esc(t.c)}" tabindex="0"><td><b>${esc(t.c)}</b> ${t.o.some(i=>i.prio==="상")?'<span class="hi-mark">상</span>':""}</td><td class="c-strip">${t.o.length?`<span class="strip">${t.o.map(i=>`<b class="${i.prio==="상"?"hot":""}" style="left:${Math.min(age(i)||0,FIELD_MAX)/FIELD_MAX*100}%" title="${esc(i.title)} (${age(i)||0}일)"></b>`).join("")}</span><span class="num">${t.o.length}건</span>`:""}</td><td class="num">${t.l.length}</td><td class="c-prod">${esc(count(t.l,prodsOf).map(r=>r[0]).join(", "))}</td><td class="num">${esc(t.last)}</td></tr>`).join("") || '<tr><td colspan="5">해당 고객이 없습니다.</td></tr>'}</tbody></table>`;
+    $("#view").innerHTML = head("리셀러")
+      + `<div class="tools">${tabs("custtab",[["open","처리 중 있음"],["repeat","두 번 이상 접수"],["all","전체"]],custTab,"리셀러 범위")}<span class="end">${rows.length}곳</span></div>
+      <div class="scroll"><table class="custs"><thead><tr><th>리셀러</th><th>처리 중</th><th>지연</th><th>누적</th><th>제품</th><th>마지막 접수</th></tr></thead><tbody>${rows.map(t=>
+      `<tr data-go="${esc(t.c)}" data-cust="${esc(t.c)}" tabindex="0"><td><b>${esc(t.c)}</b> ${t.o.some(i=>i.prio==="상")?'<span class="tag hi">상</span>':""}</td><td class="c-mid num">${t.o.length||""}</td><td class="c-mid">${t.o.some(isLate)?`<span class="tag late">${t.o.filter(isLate).length}건</span>`:""}</td><td class="c-mid num">${t.l.length}</td><td class="c-prod">${esc(count(t.l,prodsOf).map(r=>r[0]).join(", "))}</td><td class="c-mid num">${esc(t.last)}</td></tr>`).join("") || '<tr><td colspan="6">해당 리셀러가 없습니다.</td></tr>'}</tbody></table></div>`;
     return;
   }
-  const l = items.filter(i=>i.cust===sub).sort((a,b)=>String(b.date).localeCompare(String(a.date))), o = l.filter(i=>i.status!=="완료").sort(urgency);
-  const info = [["지역",uniq(l.map(i=>i.region))],["제품",count(l,prodsOf).map(r=>r[0])],["시리얼",uniq(l.flatMap(i=>(i.sn||"").split(/,\s*/)))]];
+  const l = items.filter(i=>i.cust===sub).sort((a,b)=>String(b.date).localeCompare(String(a.date))), o = l.filter(i=>i.status!=="완료");
+  const info = [["국가",uniq(l.map(i=>i.region))],["제품",count(l,prodsOf).map(r=>r[0])],["시리얼",uniq(l.flatMap(i=>(i.sn||"").split(/,\s*/)))]];
   $("#view").innerHTML = head(esc(sub))
     + `<dl class="facts">${info.map(([n,v])=>`<div><dt>${n}</dt><dd class="${n==="시리얼"?"sn":""}">${v.map(esc).join(", ")||"기록 없음"}</dd></div>`).join("")}</dl>
-    ${o.length?`<h2>처리 중</h2>${issueTable([["",o]], {cust:false})}`:""}
+    ${o.length?`<h2>처리 중</h2>${issueTable(o, {cust:false})}`:""}
     <h2>접수 이력</h2>${historyTable(l.filter(match))}`;
-}
-
-function renderList(items){
-  const opts = (k,label,values) => `<select data-filter="${k}" id="f-${k}" aria-label="${label}"><option value="">${label} 전체</option>${values.map(v=>`<option ${filters[k]===v?"selected":""}>${esc(v)}</option>`).join("")}</select>`;
-  const rows = items.filter(i => match(i)
-    && (!filters.status || (filters.status==="처리 중" ? isOpen(i) : stLabel(i)===filters.status))
-    && (!filters.prio || i.prio===filters.prio) && (!filters.sym || sym(i)===filters.sym) && (!filters.ball || (i.status!=="완료" && ball(i)===filters.ball))
-    && (!filters.region || i.region===filters.region) && (!filters.cust || i.cust===filters.cust)
-    && (!filters.product || prodsOf(i).includes(filters.product)));
-  const rank = {prio:i=>String((PRIO.indexOf(i.prio)+4)%4), status:i=>String((STATUS.indexOf(i.status)+8)%8)};
-  const get = rank[sort.k] || (i=>String(i[sort.k]||""));
-  rows.sort((a,b)=>get(a).localeCompare(get(b),"ko")*sort.d);
-  const th = (k,label) => `<th><button data-sort="${k}">${label}${sort.k===k?(sort.d>0?" ↑":" ↓"):""}</button></th>`;
-  $("#view").innerHTML = head("전체 목록") + `<div class="tools">
-    ${opts("status","상태",["처리 중",...STATUS,"분류 필요"])}${opts("prio","우선순위",PRIO)}${opts("product","제품",PRODUCTS)}${opts("sym","증상",SYM)}${opts("ball","차례",BALL)}
-    ${opts("region","지역",uniq(items.map(i=>i.region)).sort())}${opts("cust","고객",uniq(items.map(i=>i.cust)).sort((a,b)=>a.localeCompare(b,"ko")))}
-    <button class="link" data-clear>필터 지우기</button><span class="end">${rows.length}건</span></div>
-  <div class="scroll"><table><thead><tr>${th("date","접수일")}${th("cust","고객")}${th("title","증상")}${th("prod","제품")}${th("status","상태")}${th("conc","결론")}${th("done","완료일")}${th("prio","우선")}</tr></thead><tbody>
-  ${rows.map(i=>`<tr data-id="${esc(i.id)}" tabindex="0"><td class="num">${esc(i.date||"")}</td><td>${esc(i.cust)}</td><td>${esc(i.title)}</td><td class="c-prod">${esc(i.prod)}</td><td class="c-st">${esc(stLabel(i))}</td><td class="c-st">${esc(i.conc)}</td><td class="num">${esc(i.done||"")}</td><td class="${i.prio==="상"?"c-prio":"c-st"}">${esc(i.prio||"")}</td></tr>`).join("") || '<tr><td colspan="8">조건에 맞는 이슈가 없습니다. 필터를 지워 보세요.</td></tr>'}
-  </tbody></table></div>`;
 }
 
 /* ---- 서버 ---- */
@@ -242,20 +198,19 @@ async function tryApi(method, path, body){
 }
 
 let state = {me:null, issues:[], users:[], patches:[], guides:{}, seq:0, today:""};
-let view="home", sub="", q="", openId=null, custTab="open", mine=false, stale=false, lane="";
-const noFilter = () => ({status:"",prio:"",product:"",sym:"",region:"",cust:"",ball:""});
+let view="home", sub="", q="", openId=null, custTab="open", mine=false, stale=false;
+const noFilter = () => ({status:"처리 중",kind:"",prio:"",product:"",sym:"",region:"",cust:"",ball:""});
 let filters = noFilter(), sort = {k:"date",d:-1};
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem("issueboard-prefs")||"{}"); } catch(e) {}
 const savePrefs = () => { try { localStorage.setItem("issueboard-prefs", JSON.stringify(prefs)); } catch(e) {} };
-const ROLE_GROUP = {"영업":"ball","개발":"sym","그룹장":"prio"};
-const VIEWS = ["home","board","products","customers","list","patches","users"];
+const VIEWS = ["home","board","products","customers","patches","users"];
 
 async function load(){
   const s = await api("GET","state");
   state = s; stale = false;
-  PRODUCTS = uniq(["NEO-E","N2","N1","Murlie","MurlieX","N-Bridge", ...state.issues.flatMap(prodsOf), "기타"]);
-  CONC = uniq(["미정","해결","종료","반영 예정","논의 필요","보류","반영 안 함","반영 불가", ...state.issues.map(i=>i.conc)]);
+  PRODUCTS = uniq([...SENSORS, ...SOFTWARE, ...state.issues.flatMap(prodsOf)]);
+  CONC = uniq(["미정","해결","안내 완료","고객 무응답","반영 안 함", ...state.issues.map(i=>i.conc)]);
 }
 const all = () => state.issues;
 const byId = id => state.issues.find(i=>i.id===id);
@@ -322,9 +277,9 @@ async function start(){
 }
 
 /* ---- 화면 전환 ---- */
-const match = i => !q || [i.cust,i.title,i.body,i.memo,i.next,i.sn,i.prod,i.region,i.owner].join(" ").toLowerCase().includes(q.toLowerCase());
+const match = i => !q || [issueNo(i),i.cust,i.title,i.body,i.memo,i.next,i.sn,prodText(i),i.kind,sym(i),i.region,i.owner].join(" ").toLowerCase().includes(q.toLowerCase());
 const viewHash = () => "#"+view+(sub?"/"+encodeURIComponent(sub):"");
-function go(v, s="", f){ view=v; sub=s; lane=""; if(f) filters={...noFilter(),...f}; history.replaceState(null,"",viewHash()); render(); window.scrollTo(0,0); }
+function go(v, s="", f){ view=v; sub=s; if(f) filters={...noFilter(),...f}; history.replaceState(null,"",viewHash()); render(); window.scrollTo(0,0); }
 function fromHash(){
   const [v,s] = location.hash.slice(1).split("/");
   let arg=""; try{ arg = s?decodeURIComponent(s):""; }catch(e){}
@@ -338,7 +293,7 @@ function render(){
   $('nav [data-view="users"]').hidden = !state.me.admin;
   $("#me").textContent = `${state.me.name} (${state.me.role})`;
   const n = toTell().length; $("#tellCount").textContent = n ? ` ${n}` : "";
-  ({home:renderHome, board:renderBoard, products:renderProducts, customers:renderCustomers, list:renderList, patches:renderPatches, users:renderUsers})[view](all());
+  ({home:renderHome, board:renderBoard, products:renderProducts, customers:renderCustomers, patches:renderPatches, users:renderUsers})[view](all());
 }
 
 /* ---- 패치 ---- */
@@ -351,7 +306,7 @@ function renderPatches(){
       const free = issues.filter(i=>isOpen(i) && !i.patch).sort(urgency);
       return `<section><div class="patch-head"><h2>${esc(p.name)}</h2><span class="next">${p.released?`${esc(p.released)} 배포, ${left?`안내 안 한 고객 ${left}곳`:"모두 안내함"}`:p.date?`${esc(p.date)} 배포 예정`:"배포일 미정"}</span>
         <button class="btn" data-release="${p.id}" data-on="${p.released?"":1}">${p.released?"배포 취소":"배포했습니다"}</button></div>
-        <div class="scroll"><table><thead><tr><th>고객</th><th>증상</th><th>상태</th><th>담당</th><th>고객 안내</th><th></th></tr></thead><tbody>
+        <div class="scroll"><table><thead><tr><th>리셀러</th><th>증상</th><th>상태</th><th>담당자</th><th>고객 안내</th><th></th></tr></thead><tbody>
         ${l.map(i=>`<tr data-id="${esc(i.id)}" tabindex="0"><td>${esc(i.cust)}</td><td>${hiMark(i)}${esc(i.title)}</td><td class="c-st">${esc(stLabel(i))}</td><td class="c-st">${esc(i.owner)}</td>
           <td class="c-st">${i.told?`<span class="num">${esc(i.told)}</span>`:p.released?`<button class="btn" data-told="${esc(i.id)}">안내했습니다</button>`:"배포 전"}</td><td><button class="link" data-unpatch="${esc(i.id)}">빼기</button></td></tr>`).join("") || '<tr><td colspan="6">걸린 이슈가 없습니다.</td></tr>'}
         </tbody></table></div>
@@ -376,6 +331,7 @@ function showAccount(){
 }
 
 /* ---- 상세 ---- */
+const checks = (k,label,values,i) => `<fieldset class="wide"><legend>${label}</legend>${uniq([...values,...listOf(i[k])]).map(v=>`<label class="check"><input type="checkbox" data-multi="${k}" value="${esc(v)}" ${listOf(i[k]).includes(v)?"checked":""}>${esc(v)}</label>`).join("")}</fieldset>`;
 const select = (k,label,values,v,first="선택 안 함") => `<label>${label}<select data-k="${k}" id="d-${k}"><option value="">${esc(first)}</option>${uniq([...values,v]).map(o=>`<option ${o===v?"selected":""}>${esc(o)}</option>`).join("")}</select></label>`;
 const input = (k,label,v,type="text",cls="") => `<label class="${cls}">${label}<input data-k="${k}" id="d-${k}" type="${type}" value="${esc(v)}"></label>`;
 function drawer(html){ const d=$("#drawer"); d.innerHTML=html; d.hidden=false; $("#shade").hidden=false; }
@@ -390,6 +346,14 @@ function records(memo){
     const m = x.match(/^\[?((?:20\d\d-)?\d{1,2}[\/-]\d{1,2})(?:\s+([^\]]{1,20})\])?\]?[\s:]*([\s\S]*)$/);
     return m ? {d:m[1], who:m[2]||"", t:m[3]} : {d:"", who:"", t:x};
   });
+}
+/* 접수, 대응 기록, 완료를 한 줄로 잇는다 */
+function timeline(i, recs){
+  const key = d => d.slice(-5).split(/[-\/]/).map(x=>x.padStart(2,"0")).join("/");
+  const out = [...recs];
+  if(i.date){ const at = out.findIndex(r => r.d && key(r.d) >= key(i.date)); out.splice(at<0?out.length:at, 0, {d:key(i.date), t:"접수", mark:true}); }
+  if(i.done) out.push({d:key(i.done), t:"완료"+(i.conc && i.conc!=="미정"?` (${i.conc})`:""), mark:true});
+  return out;
 }
 const FLOW = ["접수됨","검토중","개발중","완료"];
 function showIssue(id){
@@ -406,30 +370,32 @@ function showIssue(id){
   const off = STATUS.filter(x=>!FLOW.includes(x));
   const patchSelect = `<label>해결 패치<select data-k="patch" id="d-patch"><option value="">없음</option>${state.patches.map(p=>`<option value="${p.id}" ${String(p.id)===i.patch?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label>`;
   drawer(`<div class="bar"><button class="btn" data-close>닫기</button><button class="link" data-share>링크 복사</button></div>
-    <p class="who-head"><button class="link" data-cust="${esc(i.cust)}">${esc(i.cust)}</button><span>${esc(i.prod||"제품 미지정")}</span></p>
+    <p class="since num">${issueNo(i)}</p>
     <h2>${hiMark(i)}${esc(i.title)}</h2>
-    <p class="since">${i.date?`<span class="num">${esc(i.date)}</span> 접수, ${i.status==="완료"?`${a}일 만에 완료`:`${a}일째`}`:"접수일 없음"}</p>
+    <dl class="info"><dt>리셀러</dt><dd><button class="link" data-cust="${esc(i.cust)}">${esc(i.cust)}</button></dd><dt>국가</dt><dd>${esc(i.region||"-")}</dd>
+      <dt>센서</dt><dd>${esc(i.sensor||"-")}</dd><dt>SW</dt><dd>${esc(i.sw||"-")}</dd><dt>이슈종류</dt><dd>${esc(i.kind||"-")}</dd><dt>증상</dt><dd>${esc(sym(i))}</dd>
+      <dt>시리얼넘버</dt><dd class="num wrapok">${esc(i.sn||"-")}</dd><dt>접수일</dt><dd class="num">${esc(i.date||"-")}${a===null?"":i.status==="완료"?` (${a}일 걸림)`:` (${a}일째)`}</dd></dl>
     <div class="flow" role="group" aria-label="상태">${FLOW.map((x,k)=>`<button data-status="${x}" class="${at>k?"past":""}" aria-pressed="${at===k}">${x}</button>`).join("")}</div>
     <label class="off-flow">그 밖의 상태<select data-k="status" id="d-status"><option value="">${i.status?"해당 없음":"아직 분류 안 함"}</option>${off.map(x=>`<option ${x===i.status?"selected":""}>${x}</option>`).join("")}</select></label>
     <label class="next-act">다음 조치<input data-k="next" id="d-next" value="${esc(i.next)}" placeholder="누가 무엇을 할지 한 줄로"></label>
     <div class="fields three">
       ${select("owner","담당자",state.users.filter(u=>u.active).map(u=>u.name),i.owner,"없음")}${select("ball","누구 차례",BALL,i.ball,`추정: ${guessBall(i)}`)}${select("prio","우선순위",PRIO,i.prio)}
     </div>
-    <div class="sec"><h3>대응 기록</h3>
-      ${recs.length?`<ol class="records">${recs.map(r=>`<li><span class="num">${esc(r.d)}</span><div class="text">${esc(r.t)}${r.who?`<em>${esc(r.who)}</em>`:""}</div></li>`).join("")}</ol>`:'<p class="empty">아직 기록이 없습니다. 첫 대응을 아래에 남겨 주세요.</p>'}
-      <label><span class="sr">새 기록</span><textarea id="newMemo" placeholder="무엇을 했는지 적으면 날짜와 이름이 붙습니다"></textarea></label>
-      <button class="btn primary" data-memo>기록 추가</button></div>
+    <div class="sec"><h3>접수 내용</h3><div class="text">${esc(i.body||"내용이 없습니다.")}</div></div>
+    <div class="sec"><h3>타임라인</h3>
+      <ol class="records">${timeline(i,recs).map(r=>`<li${r.mark?' class="mark"':""}><span class="num">${esc(r.d)}</span><div class="text">${esc(r.t)}${r.who?`<em>${esc(r.who)}</em>`:""}</div></li>`).join("")}</ol>
+      <label><span class="sr">대응 내용</span><textarea id="newMemo" placeholder="대응한 내용을 적으면 날짜와 이름이 붙습니다"></textarea></label>
+      <button class="btn primary" data-memo>대응 내용 추가</button></div>
     <details class="sec" id="sec-guide" ${recs.length?"":"open"}><summary>먼저 확인할 것 (${esc(sym(i))})</summary>
       ${guide?`<ul class="guide">${guide.split("\n").filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:'<p class="empty">아직 정리한 항목이 없습니다.</p>'}
       <details id="sec-guide-edit"><summary>항목 고치기 (모든 사람에게 적용)</summary><textarea id="guideText" rows="7" aria-label="확인 항목, 한 줄에 하나">${esc(guide)}</textarea><button class="btn" data-guide="${esc(sym(i))}">저장</button></details></details>
-    <div class="sec"><h3>접수 내용</h3><div class="text">${esc(i.body||"내용이 없습니다.")}</div></div>
-    <details class="sec" id="sec-more"><summary>상세 정보 (결론, 완료일, 패치, 시리얼 등)</summary><div class="fields">
-      ${select("conc","결론",CONC,i.conc)}${input("done","완료일",i.done,"date")}
+    <details class="sec" id="sec-more"><summary>원인, 결론, 센서·SW 등 수정</summary><div class="fields">
+      ${select("cause","원인",CAUSE,i.cause,"아직 모름")}${select("conc","결론",CONC,i.conc)}${input("done","완료일",i.done,"date")}
       ${select("sym","증상",SYM,i.sym,`자동: ${guessSym(i)}`)}${patchSelect}
-      ${select("kind","종류",KIND,i.kind)}${input("region","지역",i.region)}
-      ${input("sn","시리얼번호",i.sn,"text","wide")}</div></details>
+      ${select("kind","이슈종류",KIND,i.kind)}${input("region","국가",i.region)}
+      ${input("sn","시리얼번호",i.sn,"text","wide")}${checks("sensor","센서",SENSORS,i)}${checks("sw","SW",SOFTWARE,i)}</div></details>
     ${unit.length?`<div class="sec"><h3>같은 장비의 다른 이슈 ${unit.length}건</h3><table><tbody>${unit.map(row).join("")}</tbody></table></div>`:""}
-    ${same.length?`<div class="sec"><h3>같은 고객의 다른 이슈 ${same.length}건</h3><table><tbody>${same.slice(0,6).map(row).join("")}</tbody></table></div>`:""}
+    ${same.length?`<div class="sec"><h3>같은 리셀러의 다른 이슈 ${same.length}건</h3><table><tbody>${same.slice(0,6).map(row).join("")}</tbody></table></div>`:""}
     <details class="sec" id="sec-history"><summary>변경 이력</summary><div id="history" class="next">불러오는 중</div></details>
     ${/^https:\/\/(app\.|www\.)?notion\./.test(i.notion||"")?`<div class="sec"><a class="link" href="${esc(i.notion)}" target="_blank" rel="noopener noreferrer">Notion 원문 열기</a></div>`:""}`);
   for(const [sid, on] of opened){ const d = document.getElementById(sid); if(d) d.open = on; }
@@ -444,12 +410,13 @@ function showNew(){
   drawer(`<button class="btn" data-close>닫기</button><h2>새 이슈 등록</h2>
     <form id="newForm"><div class="fields">
       <label class="wide">제목 (증상 한 줄)<input name="title" id="n-title" required maxlength="300"></label>
-      <label>고객<input name="cust" id="n-cust" list="custs" required></label><datalist id="custs">${custs.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>
+      <label>리셀러<input name="cust" id="n-cust" list="custs" required></label><datalist id="custs">${custs.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>
       <label>접수일<input name="date" id="n-date" type="date" value="${state.today}" required></label>
-      ${need("prod","제품",PRODUCTS)}${need("prio","우선순위",PRIO)}
-      <label>종류<select name="kind" id="n-kind">${KIND.map(v=>`<option>${v}</option>`).join("")}</select></label>
+      <label>센서<select name="sensor" id="n-sensor"><option value="">해당 없음</option>${SENSORS.map(v=>`<option>${v}</option>`).join("")}</select></label><label>SW<select name="sw" id="n-sw"><option value="">해당 없음</option>${SOFTWARE.map(v=>`<option>${v}</option>`).join("")}</select></label>
+      <label>증상<select name="sym" id="n-sym"><option value="">제목 보고 자동</option>${SYM.map(v=>`<option>${v}</option>`).join("")}</select></label><label>우선순위<select name="prio" id="n-prio" required><option value="">골라 주세요</option>${PRIO.map(v=>`<option value="${v}">${PRIO_HINT[v]}</option>`).join("")}</select></label>
+      <label>이슈종류<select name="kind" id="n-kind">${KIND.map(v=>`<option>${v}</option>`).join("")}</select></label>
       <label>담당자<select name="owner" id="n-owner"><option value="">없음</option>${state.users.filter(u=>u.active).map(u=>`<option ${u.id===state.me.id?"selected":""}>${esc(u.name)}</option>`).join("")}</select></label>
-      <label>지역<input name="region" id="n-region"></label><label>시리얼번호<input name="sn" id="n-sn"></label>
+      <label>국가<input name="region" id="n-region"></label><label>시리얼번호<input name="sn" id="n-sn"></label>
       <label class="wide">내용<textarea name="body" id="n-body"></textarea></label>
       <label class="wide">다음 조치<input name="next" id="n-next"></label>
     </div><button class="btn primary" type="submit">이슈 등록</button></form>`);
@@ -480,16 +447,16 @@ function copy(text){
   navigator.clipboard ? navigator.clipboard.writeText(text).then(()=>toast("복사했습니다"), fallback) : fallback();
 }
 function csvText(){
-  const cols=[["date","접수일자"],["cust","고객사"],["region","지역"],["prod","제품"],["kind","종류"],["sym","증상"],["prio","우선순위"],["status","상태"],["ball","차례"],["owner","담당자"],["patch","패치"],["told","패치 안내일"],["conc","결론"],["title","제목"],["body","내용"],["next","다음 조치"],["memo","대응 기록"],["sn","시리얼번호"],["done","완료일"]];
+  const cols=[["no","이슈ID"],["date","접수일자"],["cust","리셀러"],["region","국가"],["sensor","센서"],["sw","SW"],["kind","이슈종류"],["cause","원인"],["sym","증상"],["prio","우선순위"],["status","상태"],["ball","차례"],["owner","담당자"],["patch","패치"],["told","패치 안내일"],["conc","결론"],["title","제목"],["body","내용"],["next","다음 조치"],["memo","대응 기록"],["sn","시리얼번호"],["done","완료일"]];
   const cell=v=>{ let s=String(v??""); if(/^[=+\-@\t\r]/.test(s)) s="'"+s; return `"${s.replace(/"/g,'""')}"`; };
-  const val=(i,k)=> k==="sym"?sym(i) : k==="ball"?(i.status==="완료"?"":ball(i)) : k==="patch"?patchOf(i)?.name : i[k];
+  const val=(i,k)=> k==="sym"?sym(i) : k==="ball"?(i.status==="완료"?"":ball(i)) : k==="patch"?patchOf(i)?.name : k==="no"?issueNo(i) : i[k];
   return "\ufeff"+[cols.map(c=>cell(c[1])).join(",")].concat(all().map(i=>cols.map(c=>cell(val(i,c[0]))).join(","))).join("\r\n");
 }
 function download(name, text, type){ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); }
 
 /* ---- 입력 ---- */
 document.addEventListener("click", async e => {
-  const t = e.target.closest("[data-view],[data-group],[data-cell],[data-id],[data-golist],[data-product],[data-cust],[data-custtab],[data-sort],[data-clear],[data-close],[data-memo],[data-report],[data-copy],[data-share],[data-guide],[data-release],[data-told],[data-unpatch],[data-useractive],[data-logout],[data-lane],[data-status],#add,#me,#shade,#expCsv,#theme");
+  const t = e.target.closest("[data-view],[data-cell],[data-id],[data-golist],[data-product],[data-cust],[data-custtab],[data-sort],[data-clear],[data-close],[data-memo],[data-report],[data-copy],[data-share],[data-guide],[data-release],[data-told],[data-unpatch],[data-useractive],[data-logout],[data-box],[data-status],#add,#me,#shade,#expCsv,#theme");
   if(!t) return;
   const d = t.dataset;
   if(t.id==="add") return showNew();
@@ -497,16 +464,15 @@ document.addEventListener("click", async e => {
   if(t.id==="expCsv") return download(`issues_${state.today}.csv`, csvText(), "text/csv;charset=utf-8");
   if(t.id==="theme"){ const r=document.documentElement, dark = r.dataset.theme ? r.dataset.theme==="dark" : matchMedia("(prefers-color-scheme: dark)").matches; prefs.theme = r.dataset.theme = dark?"light":"dark"; return savePrefs(); }
   if(t.id==="shade" || "close" in d) return closeDrawer();
-  if(d.view){ closeDrawer(); return go(d.view, "", d.view==="list"?{}:undefined); }
-  if(d.lane){ lane = lane===d.lane ? "" : d.lane; return render(); }
+  if(d.view){ closeDrawer(); return go(d.view, "", d.view==="home"?{}:undefined); }
+  if(d.box!==undefined){ filters.status=d.box; return render(); }
   if(d.status){ const id=openId; await update(id,{status:d.status}); if(openId===id) showIssue(id); return; }
-  if(d.group){ prefs.group=d.group; savePrefs(); return render(); }
-  if(d.cell) return go("list","",JSON.parse(d.cell));
-  if(d.golist){ closeDrawer(); return go("list","",JSON.parse(d.golist)); }
+  if(d.cell) return go("home","",JSON.parse(d.cell));
+  if(d.golist){ closeDrawer(); return go("home","",JSON.parse(d.golist)); }
   if(d.product){ closeDrawer(); return go("products", d.product); }
   if(d.cust){ closeDrawer(); return go("customers", d.cust); }
   if(d.custtab){ custTab=d.custtab; return render(); }
-  if(d.sort){ sort = {k:d.sort, d: sort.k===d.sort ? -sort.d : 1}; return render(); }
+  if(d.sort){ sort = {k:d.sort, d: sort.k===d.sort ? -sort.d : d.sort==="date" ? -1 : 1}; return render(); }
   if("clear" in d){ filters=noFilter(); q=""; $("#q").value=""; return render(); }
   if("report" in d) return showReport();
   if("copy" in d) return copy($("#report").value);
@@ -526,6 +492,7 @@ document.addEventListener("change", async e => {
   if(t.dataset.filter){ filters[t.dataset.filter]=t.value; return render(); }
   if(t.dataset.attach && t.value) return update(t.value, {patch:t.dataset.attach, told:""}, "패치에 걸었습니다");
   if(t.id==="d-status" && !t.value) return showIssue(openId);
+  if(t.dataset.multi && openId){ const id=openId, k=t.dataset.multi; const value=[...document.querySelectorAll(`#drawer [data-multi="${k}"]:checked`)].map(x=>x.value).join(", "); await update(id,{[k]:value}); if(openId===id) showIssue(id); return; }
   if(t.dataset.k && openId){ const id=openId, k=t.id; await update(id,{[t.dataset.k]:t.value}); if(openId===id){ showIssue(id); document.getElementById(k)?.focus(); } }
 });
 document.addEventListener("submit", async e => {
