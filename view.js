@@ -22,7 +22,7 @@
     if (head === "logout") { opened = null; return reply({ok:true}); }
     if (!opened) return reply({error:"비밀번호를 입력해 주세요", setup:false}, 401);
     if (method !== "GET") return reply({error:"보기 전용이라 저장할 수 없습니다"}, 403);
-    if (head === "state") return reply({me:{id:0, login:"view", name:"보기 전용", role:"영업", admin:false, active:true}, users:[], patches:[], seq:0,
+    if (head === "state") return reply({me:{id:0, login:"view", name:"보기 전용", role:"그룹장", admin:false, active:true}, users:[], patches:[], seq:0,
       today:new Date().toLocaleDateString("sv-SE"), issues:structuredClone(opened.issues), guides:{...opened.guides}});
     if (head === "seq") return reply({seq:0});
     if (tail === "history") return reply([]);
@@ -30,7 +30,7 @@
   };
 
   // 상세 창의 입력 칸은 눌리지 않게 한다
-  new MutationObserver(() => document.querySelectorAll("#drawer select, #drawer .fields input, .card[draggable]").forEach(el => {
+  new MutationObserver(() => document.querySelectorAll("#drawer select, #drawer input, #drawer [data-status], .card[draggable]").forEach(el => {
     if (el.matches(".card")) el.removeAttribute("draggable"); else el.disabled = true;
   })).observe(document.body, {childList:true, subtree:true});
 })();
