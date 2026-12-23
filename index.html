@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:">
+<title>고객 이슈 보드</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="top" hidden><div class="wrap">
+  <span class="brand">고객 이슈 보드</span>
+  <nav aria-label="메뉴">
+    <button data-view="home">현황</button><button data-view="board">보드</button><button data-view="products">제품</button><button data-view="customers">고객</button><button data-view="patches">패치<span id="tellCount" class="hi-mark"></span></button><button data-view="list">전체 목록</button><button data-view="users" hidden>사용자</button>
+  </nav>
+  <input class="search" id="q" type="search" placeholder="검색 (/)" aria-label="고객, 제목, 내용, 시리얼 검색">
+  <button class="who" id="me" title="비밀번호 변경, 로그아웃"></button>
+  <button class="btn primary" id="add">이슈 등록</button>
+</div></div>
+<main class="wrap" id="view"></main>
+<div class="foot" hidden><div class="wrap">
+  <span>보기 전용입니다. 2026-12-23 기준이고, 여기서는 수정할 수 없습니다.</span>
+  <button class="link" id="expCsv">CSV 내보내기</button><button class="link" id="theme">밝게/어둡게</button>
+</div></div>
+<div class="shade" id="shade" hidden></div>
+<aside id="drawer" hidden role="dialog" aria-modal="true" aria-label="상세"></aside>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="data.js"></script>
+<script src="view.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
