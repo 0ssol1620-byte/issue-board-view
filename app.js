@@ -197,7 +197,7 @@ async function tryApi(method, path, body){
   catch(e){ toast(e instanceof TypeError ? "서버에 연결할 수 없습니다. 서버가 켜져 있는지 확인해 주세요." : e.message); return null; }
 }
 
-let state = {me:null, issues:[], users:[], patches:[], guides:{}, seq:0, today:""};
+let state = {me:null, issues:[], users:[], patches:[], seq:0, today:""};
 let view="home", sub="", q="", openId=null, custTab="open", mine=false, stale=false;
 const noFilter = () => ({status:"처리 중",kind:"",prio:"",product:"",sym:"",region:"",cust:"",ball:""});
 let filters = noFilter(), sort = {k:"date",d:-1};
@@ -366,7 +366,7 @@ function showIssue(id){
   const sns = i => (i.sn||"").split(/,\s*/).filter(Boolean);
   const unit = all().filter(o => o.id!==id && sns(o).some(s=>sns(i).includes(s)));
   const same = all().filter(o => o.id!==id && o.cust===i.cust && !unit.includes(o)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-  const guide = state.guides[sym(i)] || "", recs = records(i.memo), a = age(i), at = FLOW.indexOf(i.status);
+  const recs = records(i.memo), a = age(i), at = FLOW.indexOf(i.status);
   const off = STATUS.filter(x=>!FLOW.includes(x));
   const patchSelect = `<label>해결 패치<select data-k="patch" id="d-patch"><option value="">없음</option>${state.patches.map(p=>`<option value="${p.id}" ${String(p.id)===i.patch?"selected":""}>${esc(p.name)}</option>`).join("")}</select></label>`;
   drawer(`<div class="bar"><button class="btn" data-close>닫기</button><button class="link" data-share>링크 복사</button></div>
@@ -386,9 +386,6 @@ function showIssue(id){
       <ol class="records">${timeline(i,recs).map(r=>`<li${r.mark?' class="mark"':""}><span class="num">${esc(r.d)}</span><div class="text">${esc(r.t)}${r.who?`<em>${esc(r.who)}</em>`:""}</div></li>`).join("")}</ol>
       <label><span class="sr">대응 내용</span><textarea id="newMemo" placeholder="대응한 내용을 적으면 날짜와 이름이 붙습니다"></textarea></label>
       <button class="btn primary" data-memo>대응 내용 추가</button></div>
-    <details class="sec" id="sec-guide" ${recs.length?"":"open"}><summary>먼저 확인할 것 (${esc(sym(i))})</summary>
-      ${guide?`<ul class="guide">${guide.split("\n").filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:'<p class="empty">아직 정리한 항목이 없습니다.</p>'}
-      <details id="sec-guide-edit"><summary>항목 고치기 (모든 사람에게 적용)</summary><textarea id="guideText" rows="7" aria-label="확인 항목, 한 줄에 하나">${esc(guide)}</textarea><button class="btn" data-guide="${esc(sym(i))}">저장</button></details></details>
     <details class="sec" id="sec-more"><summary>원인, 결론, 센서·SW 등 수정</summary><div class="fields">
       ${select("cause","원인",CAUSE,i.cause,"아직 모름")}${select("conc","결론",CONC,i.conc)}${input("done","완료일",i.done,"date")}
       ${select("sym","증상",SYM,i.sym,`자동: ${guessSym(i)}`)}${patchSelect}
@@ -456,7 +453,7 @@ function download(name, text, type){ const a=document.createElement("a"); a.href
 
 /* ---- 입력 ---- */
 document.addEventListener("click", async e => {
-  const t = e.target.closest("[data-view],[data-cell],[data-id],[data-golist],[data-product],[data-cust],[data-custtab],[data-sort],[data-clear],[data-close],[data-memo],[data-report],[data-copy],[data-share],[data-guide],[data-release],[data-told],[data-unpatch],[data-useractive],[data-logout],[data-box],[data-status],#add,#me,#shade,#expCsv,#theme");
+  const t = e.target.closest("[data-view],[data-cell],[data-id],[data-golist],[data-product],[data-cust],[data-custtab],[data-sort],[data-clear],[data-close],[data-memo],[data-report],[data-copy],[data-share],[data-release],[data-told],[data-unpatch],[data-useractive],[data-logout],[data-box],[data-status],#add,#me,#shade,#expCsv,#theme");
   if(!t) return;
   const d = t.dataset;
   if(t.id==="add") return showNew();
@@ -478,7 +475,6 @@ document.addEventListener("click", async e => {
   if("copy" in d) return copy($("#report").value);
   if("share" in d) return copy(location.href);
   if("logout" in d){ await tryApi("POST","logout"); state.me=null; history.replaceState(null,"","#home"); view="home"; return showAuth(false); }
-  if(d.guide){ if(await tryApi("POST","guides",{sym:d.guide, text:$("#guideText").value})){ state.guides[d.guide]=$("#guideText").value.trim(); state.seq++; showIssue(openId); toast("확인 항목을 저장했습니다"); } return; }
   if(d.release){ if(await tryApi("PATCH","patches/"+d.release, {released: d.on?state.today:""})) await refresh(); return; }
   if(d.told){ e.stopPropagation(); return update(d.told, {told:state.today}, "고객 안내일을 남겼습니다"); }
   if(d.unpatch) return update(d.unpatch, {patch:"", told:""}, "패치에서 뺐습니다");

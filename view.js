@@ -23,7 +23,7 @@
     if (!opened) return reply({error:"비밀번호를 입력해 주세요", setup:false}, 401);
     if (method !== "GET") return reply({error:"보기 전용이라 저장할 수 없습니다"}, 403);
     if (head === "state") return reply({me:{id:0, login:"view", name:"보기 전용", role:"그룹장", admin:false, active:true}, users:[], patches:[], seq:0,
-      today:new Date().toLocaleDateString("sv-SE"), issues:structuredClone(opened.issues), guides:{...opened.guides}});
+      today:new Date().toLocaleDateString("sv-SE"), issues:structuredClone(opened.issues)});
     if (head === "seq") return reply({seq:0});
     if (tail === "history") return reply([]);
     return reply({error:"없는 기능입니다"}, 404);
